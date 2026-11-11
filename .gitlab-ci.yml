@@ -196,8 +196,12 @@ links:internal:
     paths:
       - lychee/out.md
 
-# Schedule or Run pipeline only. Report-only like the source (fail: false on
-# both lychee steps): the job fails only when lychee finds no links at all.
+# Schedule or Run pipeline only. The source ran both lychee steps with
+# fail: false, so its job was always green and its "create issue" step never
+# fired. Here links that still fail the GET retry end the job with exit code 2,
+# an allowed failure (warning, the pipeline stays green), and the result goes
+# to links:external:issue through a dotenv report. The job fails outright only
+# when lychee finds no links at all.
 # Set GITHUB_TOKEN (optional) to lift GitHub rate limits on github.com links.
 links:external:
   stage: test
@@ -205,7 +209,10 @@ links:external:
   needs: []
   rules:
     - !reference [.rules, dispatch-links]
+  allow_failure:
+    exit_codes: 2
   script:
+    - echo "LINKS_EXTERNAL_STATUS=failed" > links-external.env
     - |
       run_lychee lychee-head.md \
         --no-progress \
@@ -235,6 +242,13 @@ links:external:
           ./public/llms.txt
         if [ "$LYCHEE_EMPTY" = true ]; then exit 1; fi
       fi
+    - |
+      if [ "$LYCHEE_EXIT_CODE" -ne 0 ]; then
+        echo "LINKS_EXTERNAL_STATUS=broken" > links-external.env
+        echo "Broken external links remain after the GET retry (see lychee-get.md)."
+        exit 2
+      fi
+      echo "LINKS_EXTERNAL_STATUS=ok" > links-external.env
   # Replaces the $GITHUB_STEP_SUMMARY link check report.
   artifacts:
     when: always
@@ -242,6 +256,8 @@ links:external:
     paths:
       - lychee-head.md
       - lychee-get.md
+    reports:
+      dotenv: links-external.env
 
 # "Create Issue if ... links are broken" (actions/github-script, schedule
 # only). Needs GITLAB_ISSUE_TOKEN: a project access token (Reporter, api
@@ -269,12 +285,22 @@ links:internal:issue:
 
       $CI_PIPELINE_URL
 
+# when: always, because an allowed failure counts as success for on_failure.
+# LINKS_EXTERNAL_STATUS comes from the links:external dotenv report: "ok" skips
+# the issue; "broken", "failed" or unset (the job died before writing) files it.
 links:external:issue:
   extends: .links:issue
   needs: [links:external]
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule" && $RUN_WORKFLOW == "check-links" && $GITLAB_ISSUE_TOKEN
-      when: on_failure
+      when: always
+  script:
+    - |
+      if [ "${LINKS_EXTERNAL_STATUS:-failed}" = "ok" ]; then
+        echo "No broken external links; no issue needed."
+        exit 0
+      fi
+    - !reference [.links:issue, script]
   variables:
     ISSUE_TITLE: "🔗 Broken External Links Detected"
     ISSUE_LABELS: "documentation,external-links,automated"
@@ -552,7 +578,10 @@ reference:freshness:
     # SHOW_TEXTPROV_TOGGLE reach the build from the environment's variables.
     - pnpm run build
     # Upload dist/ to Bunny Edge Storage (PUT per file, no deletes). The
-    # subshell keeps set -u and the cd out of the rest of the job.
+    # subshell keeps set -u and the cd out of the rest of the job. Unlike
+    # deploy.yml, which only warned, a file that still fails after curl's
+    # retries fails the job: xargs finishes the other files, exits 123, and
+    # the purge below never runs on a partial upload.
     - |
       (
       set -euo pipefail
@@ -580,14 +609,16 @@ reference:freshness:
           -H "AccessKey: ${STORAGE_PASSWORD}" \
           --data-binary "@${file}" \
           "${base}/${encoded}" > /dev/null 2>&1; then
-          echo "warning: Failed to upload: ${file}"
+          echo "error: Failed to upload: ${file}"
+          return 1
         fi
       }
       export -f _upload
       export base STORAGE_PASSWORD
 
-      find . -type f -printf '%P\n' | xargs -P 8 -I{} bash -c '_upload "$@"' _ {}
-      echo "Upload complete. ${total} files processed."
+      # -d '\n': file names are taken literally (no quote/backslash parsing).
+      find . -type f -printf '%P\n' | xargs -d '\n' -P 8 -I{} bash -c '_upload "$@"' _ {}
+      echo "Upload complete. ${total} files uploaded."
       )
     - echo "Waiting 10 seconds for BunnyCDN storage replication..."
     - sleep 10
