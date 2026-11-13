@@ -289,12 +289,12 @@ These resources apply across all languages:
 
 ### Submission guidelines
 
-- Use the [Translation PR Template](https://github.com/onetimesecret/docs.onetimesecret.com/blob/main/.github/PULL_REQUEST_TEMPLATE/translation.md) when submitting translations
-- Review the [Quality Checklist](/en/translations/universal/quality-checklist) before creating your pull request
+- Use the [Translation M󠄁e󠄁r󠄁g󠄁e󠄁 Re󠄁q󠄁u󠄁e󠄁s󠄁t󠄁 Template](https://gitlab.com/onetimesecret/docs.onetimesecret.com/-/blob/main/.gitlab/merge_request_templates/translation.md) when submitting translations
+- Review the [Quality Checklist](/en/translations/universal/quality-checklist) before o󠄁p󠄁en󠄁ing your m󠄁e󠄁r󠄁g󠄁e󠄁 request
 - Tag language-specific reviewers if known
 
 ### Getting help
 
-- Open a [Translation Request Issue](https://github.com/onetimesecret/docs.onetimesecret.com/issues/new?template=translation-request.md) for questions or coordination
-- Watch the [GitHub repository](https://github.com/onetimesecret/docs.onetimesecret.com) to follow translation activity
+- Open a [Translation Request Issue](https://gitlab.com/onetimesecret/docs.onetimesecret.com/-/issues/new?issuable_template=translation-request) for questions or coordination
+- Watch the [GitL󠄁a󠄁b repository](https://gitlab.com/onetimesecret/docs.onetimesecret.com) to follow translation activity
 - [Contact the team](https://onetimesecret.com/feedback) for translation support

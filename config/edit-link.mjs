@@ -5,4 +5,4 @@
 // config/starlight.mjs. That module pulls in config/sidebar.mjs, which reads
 // files relative to its own path: bundled into dist/.prerender, those paths
 // no longer exist.
-export const EDIT_LINK_BASE_URL = "https://github.com/onetimesecret/docs.onetimesecret.com/edit/main/";
+export const EDIT_LINK_BASE_URL = "https://gitlab.com/onetimesecret/docs.onetimesecret.com/-/edit/main/";
