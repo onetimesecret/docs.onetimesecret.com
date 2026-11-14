@@ -1,10 +1,3 @@
----
-name: Translation Contribution
-about: Submit a new translation or update an existing translation
-title: '[i18n] Add/Update [LANGUAGE] translation for [SECTION]'
-labels: translation, i18n
----
-
 ## Translation Details
 
 **Language:** <!-- e.g., French (fr), Spanish (es), Japanese (ja) -->
@@ -94,3 +87,5 @@ I have reviewed my translation against the [Quality Checklist](https://docs.onet
 ---
 
 **Thank you for contributing to Onetime Secret translations! 🌍**
+
+/label ~i18n

@@ -2,7 +2,7 @@
 // The reader's TextProv controls: a switch that reveals recorded AI-origin
 // text, and an information button whose native popover explains what the
 // highlighting records, links to the reader guide, and opens a prefilled
-// GitHub issue for reporting problems with the page. PageSidebar.astro
+// GitLab issue for reporting problems with the page. PageSidebar.astro
 // renders this on every page with a table of contents, enrolled or not, in two
 // places that never show together: the right sidebar above "On this page"
 // (wide viewports) and the sticky mobile TOC bar (`compact`). The preference is
@@ -23,15 +23,16 @@ interface Props {
 const { id, compact = false } = Astro.props;
 const { t, starlightRoute } = Astro.locals;
 const guide = `/${starlightRoute.locale}/contribute/text-provenance`;
-// Prefilled content-feedback issue. The template parameter skips GitHub's
-// template chooser, which would otherwise drop the title and body.
+// Prefilled content-feedback issue. GitLab fills the new-issue form from
+// issue[title] and issue[description]; the body mirrors the content-feedback
+// issue template. A prefilled description replaces the template, so the body
+// carries the template's /label quick action itself.
 const pageUrl = new URL(Astro.url.pathname, Astro.site ?? Astro.url).href;
-const report = new URL("https://github.com/onetimesecret/docs.onetimesecret.com/issues");
-report.searchParams.set("template", "content-feedback.md");
-report.searchParams.set("title", `Docs feedback: ${Astro.url.pathname}`);
+const report = new URL("https://gitlab.com/onetimesecret/sites/docs.onetimesecret.com/-/issues/new");
+report.searchParams.set("issue[title]", `Docs feedback: ${Astro.url.pathname}`);
 report.searchParams.set(
-  "body",
-  `Page: ${pageUrl}\n\n## What is wrong\n\n\n\n## What it should say\n\n`,
+  "issue[description]",
+  `Page: ${pageUrl}\n\n## What is wrong\n\n\n\n## What it should say\n\n\n\n/label ~documentation\n`,
 );
 const aboutId = `textprov-about-${id}`;
 const aboutTitleId = `textprov-about-title-${id}`;

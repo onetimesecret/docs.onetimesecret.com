@@ -1,10 +1,3 @@
----
-name: Translation Request
-about: Request a new language translation or report translation issues
-title: '[i18n] [LANGUAGE] Translation Request/Issue'
-labels: translation, i18n, help wanted
----
-
 ## Request Type
 
 - [ ] New language translation request
@@ -150,3 +143,5 @@ src/content/docs/[locale]/[path]/[file].md
 ---
 
 **Thank you for helping improve Onetime Secret translations! 🌍**
+
+/label ~i18n ~"help wanted"

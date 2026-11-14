@@ -13,7 +13,7 @@ belongs to.
 | You want to change… | Repository |
 |---|---|
 | The product itself — the app, the API, the CLI | [`onetimesecret/onetimesecret`](https://github.com/onetimesecret/onetimesecret) |
-| These documentation pages, or the site that renders them | [`onetimesecret/docs.onetimesecret.com`](https://github.com/onetimesecret/docs.onetimesecret.com) |
+| These documentation pages, or the site that renders them | [`onetimesecret/sites/docs.onetimesecret.com`](https://gitlab.com/onetimesecret/sites/docs.onetimesecret.com) |
 
 Translations are a third path with its own workflow — see
 [How translations work](/en/translations).
@@ -24,7 +24,7 @@ The site is [Astro](https://astro.build) with
 [Starlight](https://starlight.astro.build), and the package manager is `pnpm`.
 
 ```bash
-git clone https://github.com/onetimesecret/docs.onetimesecret.com.git
+git clone https://gitlab.com/onetimesecret/sites/docs.onetimesecret.com.git
 cd docs.onetimesecret.com
 pnpm install
 pnpm dev
