@@ -9,7 +9,7 @@ Default merge request template. Submitting a translation? Choose the
 
 ## Page taxonomy
 
-Every page is one of four types (see [`docs/templates/`](https://gitlab.com/onetimesecret/docs.onetimesecret.com/-/tree/develop/docs/templates)):
+Every page is one of four types (see [`docs/templates/`](https://gitlab.com/onetimesecret/sites/docs.onetimesecret.com/-/tree/develop/docs/templates)):
 Concept / Decision guide, How-to, Reference, or Architecture note. New pages
 should start from a template.
 
@@ -22,5 +22,5 @@ should start from a template.
 ## Checklist
 
 - [ ] Internal links resolve within the current locale (no 404s) — either relative (`./page`) or locale-prefixed absolute (`/en/page`)
-- [ ] New pages were copied from a [template](https://gitlab.com/onetimesecret/docs.onetimesecret.com/-/tree/develop/docs/templates) and match its type's job
+- [ ] New pages were copied from a [template](https://gitlab.com/onetimesecret/sites/docs.onetimesecret.com/-/tree/develop/docs/templates) and match its type's job
 - [ ] Sidebar and translation keys updated if navigation changed

@@ -27,7 +27,7 @@ const guide = `/${starlightRoute.locale}/contribute/text-provenance`;
 // issue[title] and issue[description]; the body mirrors the content-feedback
 // issue template.
 const pageUrl = new URL(Astro.url.pathname, Astro.site ?? Astro.url).href;
-const report = new URL("https://gitlab.com/onetimesecret/docs.onetimesecret.com/-/issues/new");
+const report = new URL("https://gitlab.com/onetimesecret/sites/docs.onetimesecret.com/-/issues/new");
 report.searchParams.set("issue[title]", `Docs feedback: ${Astro.url.pathname}`);
 report.searchParams.set(
   "issue[description]",
