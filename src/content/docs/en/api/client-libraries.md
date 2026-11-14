@@ -36,9 +36,9 @@ A󠄁r󠄁t󠄁i󠄁f󠄁a󠄁c󠄁t󠄁 i󠄁d󠄁e󠄁n󠄁t󠄁i󠄁f󠄁i�
 
 M󠄁o󠄁d󠄁u󠄁l󠄁e󠄁 (󠄁P󠄁o󠄁w󠄁e󠄁r󠄁S󠄁h󠄁e󠄁l󠄁l󠄁 G󠄁a󠄁l󠄁l󠄁e󠄁r󠄁y󠄁)󠄁:󠄁 `OnetimeSecretV2`
 
-[o󠄁n󠄁e󠄁t󠄁i󠄁m󠄁e󠄁s󠄁e󠄁c󠄁r󠄁e󠄁t󠄁-󠄁p󠄁o󠄁w󠄁e󠄁r󠄁s󠄁h󠄁e󠄁l󠄁l󠄁](https://gitlab.com/onetimesecret/onetimesecret-powershell)
+[o󠄁n󠄁e󠄁t󠄁i󠄁m󠄁e󠄁s󠄁e󠄁c󠄁r󠄁e󠄁t󠄁-󠄁p󠄁o󠄁w󠄁e󠄁r󠄁s󠄁h󠄁e󠄁l󠄁l󠄁](https://gitlab.com/onetimesecret/sdks/onetimesecret-powershell)
 
-[Q󠄁u󠄁i󠄁c󠄁k󠄁 s󠄁t󠄁a󠄁r󠄁t󠄁](https://gitlab.com/onetimesecret/onetimesecret-powershell/-/blob/main/README.md#quick-start) ·󠄁 [I󠄁n󠄁s󠄁t󠄁a󠄁l󠄁l󠄁a󠄁t󠄁i󠄁o󠄁n󠄁](https://gitlab.com/onetimesecret/onetimesecret-powershell/-/blob/main/README.md#installation) ·󠄁 [P󠄁o󠄁w󠄁e󠄁r󠄁S󠄁h󠄁e󠄁l󠄁l󠄁 G󠄁a󠄁l󠄁l󠄁e󠄁r󠄁y󠄁](https://www.powershellgallery.com/packages/OnetimeSecretV2)
+[Q󠄁u󠄁i󠄁c󠄁k󠄁 s󠄁t󠄁a󠄁r󠄁t󠄁](https://gitlab.com/onetimesecret/sdks/onetimesecret-powershell/-/blob/main/README.md#quick-start) ·󠄁 [I󠄁n󠄁s󠄁t󠄁a󠄁l󠄁l󠄁a󠄁t󠄁i󠄁o󠄁n󠄁](https://gitlab.com/onetimesecret/sdks/onetimesecret-powershell/-/blob/main/README.md#installation) ·󠄁 [P󠄁o󠄁w󠄁e󠄁r󠄁S󠄁h󠄁e󠄁l󠄁l󠄁 G󠄁a󠄁l󠄁l󠄁e󠄁r󠄁y󠄁](https://www.powershellgallery.com/packages/OnetimeSecretV2)
 
 ```powershell
 Install-Module OnetimeSecretV2 -Scope CurrentUser
