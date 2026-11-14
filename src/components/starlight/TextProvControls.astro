@@ -25,13 +25,14 @@ const { t, starlightRoute } = Astro.locals;
 const guide = `/${starlightRoute.locale}/contribute/text-provenance`;
 // Prefilled content-feedback issue. GitLab fills the new-issue form from
 // issue[title] and issue[description]; the body mirrors the content-feedback
-// issue template.
+// issue template. A prefilled description replaces the template, so the body
+// carries the template's /label quick action itself.
 const pageUrl = new URL(Astro.url.pathname, Astro.site ?? Astro.url).href;
 const report = new URL("https://gitlab.com/onetimesecret/sites/docs.onetimesecret.com/-/issues/new");
 report.searchParams.set("issue[title]", `Docs feedback: ${Astro.url.pathname}`);
 report.searchParams.set(
   "issue[description]",
-  `Page: ${pageUrl}\n\n## What is wrong\n\n\n\n## What it should say\n\n`,
+  `Page: ${pageUrl}\n\n## What is wrong\n\n\n\n## What it should say\n\n\n\n/label ~documentation\n`,
 );
 const aboutId = `textprov-about-${id}`;
 const aboutTitleId = `textprov-about-title-${id}`;

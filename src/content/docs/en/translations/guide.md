@@ -289,7 +289,7 @@ These resources apply across all languages:
 
 ### Submission guidelines
 
-- Use the [Translation M󠄁e󠄁r󠄁g󠄁e󠄁 Re󠄁q󠄁u󠄁e󠄁s󠄁t󠄁 Template](https://gitlab.com/onetimesecret/sites/docs.onetimesecret.com/-/blob/main/.gitlab/merge_request_templates/translation.md) when submitting translations
+- Use the [Translation M󠄁e󠄁r󠄁g󠄁e󠄁 Re󠄁q󠄁u󠄁e󠄁s󠄁t󠄁 Template](https://gitlab.com/onetimesecret/sites/docs.onetimesecret.com/-/blob/develop/.gitlab/merge_request_templates/translation.md) when submitting translations
 - Review the [Quality Checklist](/en/translations/universal/quality-checklist) before o󠄁p󠄁en󠄁ing your m󠄁e󠄁r󠄁g󠄁e󠄁 request
 - Tag language-specific reviewers if known
 
