@@ -1,0 +1,674 @@
+# CI and deploys for docs.onetimesecret.com, translated from .github/workflows
+# (ci, check-links, vale, validate-json, reference-freshness, deploy).
+#
+#   merge requests      ci:build, links:malformed, links:internal, vale, validate-json
+#   push to develop     deploy:staging (https://docs.onetimesecret.dev), validate-json
+#   push to main        deploy:production (https://docs.onetimesecret.com),
+#                       links:malformed, links:internal, validate-json
+#   schedule            RUN_WORKFLOW=check-links (weekly, Sunday 00:00 UTC) or
+#                       RUN_WORKFLOW=reference-freshness (weekly, Monday 06:17 UTC)
+#   Run pipeline (web)  pick RUN_WORKFLOW; replaces each workflow's workflow_dispatch
+#
+# Deploy jobs stay off until the DEPLOY_ENABLED project variable is "true".
+# GitHub Actions deploys production until cutover, and pull-mirror updates
+# create "push" pipelines here, so without the gate both would upload to the
+# same Bunny storage zone.
+#
+# claude.yml and claude-code-review.yml are not translated: they run on
+# issue, comment and review events, which do not trigger GitLab pipelines.
+
+workflow:
+  name: "$CI_COMMIT_REF_NAME: $CI_PIPELINE_SOURCE"
+  auto_cancel:
+    on_new_commit: interruptible
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    # One pipeline per push: a branch with an open MR gets only the MR
+    # pipeline. develop and main keep their branch pipelines, because those
+    # carry the deploys (develop usually has an open release MR into main).
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS && $CI_COMMIT_BRANCH !~ /^(main|develop)$/
+      when: never
+    - if: $CI_COMMIT_BRANCH
+
+stages:
+  - build
+  - test
+  - deploy
+
+variables:
+  NODE_IMAGE: node:24.22.1-trixie
+  PNPM_VERSION: "12.16.1"
+  # lychee-action@e7477775 (v2.9.0) installs lychee v0.24.2 by default.
+  LYCHEE_IMAGE: lycheeverse/lychee:0.24.2
+  # vale-action@518a9136 (v3.0.0) installs the latest Vale; pinned here.
+  VALE_IMAGE: jdkato/vale:v3.26.0
+  GLAB_IMAGE: registry.gitlab.com/gitlab-org/cli:v1.128.0
+  RUN_WORKFLOW:
+    value: "none"
+    options: ["none", "deploy", "check-links", "vale", "validate-json", "reference-freshness"]
+    description: >-
+      Run pipeline / schedules only. Selects which translated workflow runs
+      (GitHub workflow_dispatch). deploy: develop -> staging, main -> production.
+
+default:
+  image: $NODE_IMAGE
+  interruptible: true
+
+# --------------------------------------------------------------------------
+# Shared setup
+# --------------------------------------------------------------------------
+
+# pnpm/action-setup (version 12.16.1) + actions/setup-node (24.22.1, cache: pnpm).
+.pnpm:
+  image: $NODE_IMAGE
+  cache:
+    key:
+      files:
+        - pnpm-lock.yaml
+      prefix: pnpm-store
+    paths:
+      - .pnpm-store/
+  before_script:
+    - npm install --global --no-fund --no-audit "pnpm@${PNPM_VERSION}"
+    - pnpm install --frozen-lockfile --store-dir "$CI_PROJECT_DIR/.pnpm-store"
+
+# Rule fragments, combined per job with !reference.
+.rules:
+  # ci.yml, check-links.yml and vale.yml pull_request branch filters.
+  mr:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME =~ /^(main|develop|(claude|feature|fix|i18n|integrate|integration)\/[^\/]+)$/
+  dispatch-links:
+    - if: $CI_PIPELINE_SOURCE =~ /^(web|api|schedule)$/ && $RUN_WORKFLOW == "check-links"
+  dispatch-vale:
+    - if: $CI_PIPELINE_SOURCE =~ /^(web|api)$/ && $RUN_WORKFLOW == "vale"
+
+# --------------------------------------------------------------------------
+# ci.yml: Build check (pull requests)
+# --------------------------------------------------------------------------
+
+ci:build:
+  stage: test
+  extends: .pnpm
+  needs: []
+  variables:
+    # actions/checkout fetch-depth: 0 (provenance merge-base, llms.txt dates).
+    GIT_DEPTH: "0"
+  rules:
+    - !reference [.rules, mr]
+  script:
+    # ubuntu-latest ships jq (bin/reference-freshness.test.mjs runs it) and pip;
+    # the node image does not.
+    - apt-get update -qq
+    - apt-get install -y -qq --no-install-recommends jq python3-pip > /dev/null
+    - pnpm run check:nav
+    - pnpm run check:orphans
+    - pnpm run check:locales
+    - pnpm run check:contrast
+    - pnpm run check:frontmatter
+    # check:links:malformed runs as links:malformed in the same MR pipeline.
+    - pnpm run check:llms
+    - pnpm run check:types
+    - pnpm test
+    - python3 -m pip install --quiet --break-system-packages -r tools/requirements.txt
+    - python3 -m unittest discover -s tools/tests
+    - pnpm run reference:check
+    - pnpm run build
+    - pnpm run check:reference:html
+    - pnpm run check:textprov
+    # Preserve recorded provenance. GitHub passed pull_request.base.sha and
+    # head.sha and took their merge-base; CI_MERGE_REQUEST_DIFF_BASE_SHA is
+    # that merge-base already. SOURCE_BRANCH_SHA is set only in merged-results
+    # pipelines, where CI_COMMIT_SHA is the temporary merge commit.
+    - |
+      PROVENANCE_BASE="$CI_MERGE_REQUEST_DIFF_BASE_SHA"
+      PROVENANCE_HEAD="${CI_MERGE_REQUEST_SOURCE_BRANCH_SHA:-$CI_COMMIT_SHA}"
+      PROVENANCE_MERGE_BASE=$(git merge-base "$PROVENANCE_BASE" "$PROVENANCE_HEAD")
+      python3 tools/dogfood.py check --preserve-only --base "$PROVENANCE_MERGE_BASE" --head "$PROVENANCE_HEAD"
+
+# --------------------------------------------------------------------------
+# check-links.yml
+# --------------------------------------------------------------------------
+
+links:malformed:
+  stage: test
+  needs: []
+  rules:
+    - !reference [.rules, mr]
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"
+    - !reference [.rules, dispatch-links]
+  script:
+    - ./bin/check-malformed-links.sh
+
+# Reproduces lycheeverse/lychee-action@e7477775 (v2.9.0) entrypoint.sh:
+# `lychee --mode task --format markdown --output <file> <args>`, print the
+# report, fail when the report says no links were found (failIfEmpty), and
+# keep the exit code so the job decides whether it fails (fail input).
+.lychee:
+  image:
+    name: $LYCHEE_IMAGE
+    entrypoint: [""]
+  before_script:
+    - |
+      run_lychee() {
+        local output="$1"; shift
+        mkdir -p "$(dirname -- "$output")"
+        LYCHEE_EXIT_CODE=0
+        lychee --mode task --format markdown --output "$output" "$@" || LYCHEE_EXIT_CODE=$?
+        LYCHEE_EMPTY=false
+        if [ ! -f "$output" ]; then
+          echo "No output. Check the job log to see if lychee panicked." > "$output"
+        elif grep -E 'Total\s+\|\s+0' "$output"; then
+          echo "No links were found. This usually indicates a configuration error." >> "$output"
+          LYCHEE_EMPTY=true
+        fi
+        cat "$output"
+        echo
+        echo "lychee exit code: $LYCHEE_EXIT_CODE"
+      }
+
+links:internal:
+  stage: test
+  extends: .lychee
+  needs: []
+  rules:
+    - !reference [.rules, mr]
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"
+    - !reference [.rules, dispatch-links]
+  script:
+    # --root-dir resolves root-relative paths (e.g. /en/regions/).
+    # --remap points locale install/ and reference/ links at the English
+    # source. Keep the locale lists in step with config/i18n.mjs.
+    - |
+      run_lychee lychee/out.md \
+        --no-progress \
+        --offline \
+        --root-dir "$CI_PROJECT_DIR/src/content/docs" \
+        --fallback-extensions md,mdoc,mdx \
+        --remap '^file://(.*)/src/content/docs/(bg|da|de|es|fr|it|ja|ko|mi|nl|pl|pt-br|sv|tr|uk|zh-cn)/install/(.*)$ file://$1/src/content/docs/en/install/$3' \
+        --remap '^file://(.*)/src/content/docs/(bg|da|de|es|fr|it|ja|ko|mi|nl|pl|pt-br|sv|tr|uk|zh-cn)/reference/(.*)$ file://$1/src/content/docs/en/reference/$3' \
+        './src/**/[!_]*.md' \
+        './src/**/[!_]*.mdoc'
+      if [ "$LYCHEE_EMPTY" = true ]; then exit 1; fi
+      exit "$LYCHEE_EXIT_CODE"
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - lychee/out.md
+
+# Schedule or Run pipeline only. The source ran both lychee steps with
+# fail: false, so its job was always green and its "create issue" step never
+# fired. Here links that still fail the GET retry end the job with exit code 2,
+# an allowed failure (warning, the pipeline stays green), and the result goes
+# to links:external:issue through a dotenv report. The job fails outright only
+# when lychee finds no links at all.
+# Set GITHUB_TOKEN (optional) to lift GitHub rate limits on github.com links.
+links:external:
+  stage: test
+  extends: .lychee
+  needs: []
+  rules:
+    - !reference [.rules, dispatch-links]
+  allow_failure:
+    exit_codes: 2
+  script:
+    - echo "LINKS_EXTERNAL_STATUS=failed" > links-external.env
+    - |
+      run_lychee lychee-head.md \
+        --no-progress \
+        --max-concurrency 8 \
+        --timeout 20 \
+        --max-retries 3 \
+        --method head \
+        --exclude-path ./CHANGELOG.md \
+        --accept 200,204,206,301,302,429 \
+        './src/**/[!_]*.md' \
+        './src/**/[!_]*.mdoc' \
+        ./public/llms.txt
+      if [ "$LYCHEE_EMPTY" = true ]; then exit 1; fi
+    # Retry failures with GET.
+    - |
+      if [ "$LYCHEE_EXIT_CODE" -ne 0 ]; then
+        run_lychee lychee-get.md \
+          --no-progress \
+          --max-concurrency 8 \
+          --timeout 20 \
+          --max-retries 3 \
+          --method get \
+          --exclude-path ./CHANGELOG.md \
+          --accept 200,204,206,301,302,429 \
+          './src/**/[!_]*.md' \
+          './src/**/[!_]*.mdoc' \
+          ./public/llms.txt
+        if [ "$LYCHEE_EMPTY" = true ]; then exit 1; fi
+      fi
+    - |
+      if [ "$LYCHEE_EXIT_CODE" -ne 0 ]; then
+        echo "LINKS_EXTERNAL_STATUS=broken" > links-external.env
+        echo "Broken external links remain after the GET retry (see lychee-get.md)."
+        exit 2
+      fi
+      echo "LINKS_EXTERNAL_STATUS=ok" > links-external.env
+  # Replaces the $GITHUB_STEP_SUMMARY link check report.
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - lychee-head.md
+      - lychee-get.md
+    reports:
+      dotenv: links-external.env
+
+# "Create Issue if ... links are broken" (actions/github-script, schedule
+# only). Needs GITLAB_ISSUE_TOKEN: a project access token (Reporter, api
+# scope) in a masked, protected variable. Without it the jobs do not run and
+# the failed scheduled pipeline is the only signal.
+.links:issue:
+  stage: .post
+  image: $GLAB_IMAGE
+  interruptible: false
+  script:
+    - export GITLAB_TOKEN="$GITLAB_ISSUE_TOKEN"
+    - glab issue create --repo "$CI_PROJECT_PATH" --yes --title "$ISSUE_TITLE" --description "$ISSUE_BODY" --label "$ISSUE_LABELS"
+
+links:internal:issue:
+  extends: .links:issue
+  needs: [links:internal]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $RUN_WORKFLOW == "check-links" && $GITLAB_ISSUE_TOKEN
+      when: on_failure
+  variables:
+    ISSUE_TITLE: "🔗 Broken Internal Links Detected"
+    ISSUE_LABELS: "documentation,bug,automated"
+    ISSUE_BODY: |-
+      Automated link checking found broken internal links. Please check the pipeline for details:
+
+      $CI_PIPELINE_URL
+
+# when: always, because an allowed failure counts as success for on_failure.
+# LINKS_EXTERNAL_STATUS comes from the links:external dotenv report: "ok" skips
+# the issue; "broken", "failed" or unset (the job died before writing) files it.
+links:external:issue:
+  extends: .links:issue
+  needs: [links:external]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $RUN_WORKFLOW == "check-links" && $GITLAB_ISSUE_TOKEN
+      when: always
+  script:
+    - |
+      if [ "${LINKS_EXTERNAL_STATUS:-failed}" = "ok" ]; then
+        echo "No broken external links; no issue needed."
+        exit 0
+      fi
+    - !reference [.links:issue, script]
+  variables:
+    ISSUE_TITLE: "🔗 Broken External Links Detected"
+    ISSUE_LABELS: "documentation,external-links,automated"
+    ISSUE_BODY: |-
+      Automated weekly link checking found broken external links. Please review:
+
+      $CI_PIPELINE_URL
+
+      **Note:** Some external link failures may be temporary (rate limiting, timeouts, etc.). Please verify before fixing.
+
+# --------------------------------------------------------------------------
+# vale.yml (report-only)
+# --------------------------------------------------------------------------
+
+# Decode recorded AI marks in a disposable checkout, then hand the English
+# tree to the Vale image. bin/prepare-vale.mjs refuses to run unless
+# GITHUB_ACTIONS is "true", so the job sets it for that one command.
+vale:prepare:
+  stage: build
+  extends: .pnpm
+  needs: []
+  rules:
+    - !reference [.rules, mr]
+    - !reference [.rules, dispatch-vale]
+  script:
+    - GITHUB_ACTIONS=true node bin/prepare-vale.mjs
+  artifacts:
+    expire_in: 1 day
+    paths:
+      - src/content/docs/en/
+
+# errata-ai/vale-action@518a9136 (v3.0.0): `vale sync`, then
+# `vale --output=JSON src/content/docs/en` piped to reviewdog
+# (github-pr-check, filter-mode added, fail level none). Here Vale prints its
+# own report to the log; continue-on-error becomes allow_failure.
+vale:lint:
+  stage: test
+  image:
+    name: $VALE_IMAGE
+    entrypoint: [""]
+  needs:
+    - job: vale:prepare
+      artifacts: true
+  allow_failure: true
+  rules:
+    - !reference [.rules, mr]
+    - !reference [.rules, dispatch-vale]
+  script:
+    - vale sync
+    - vale src/content/docs/en
+
+# --------------------------------------------------------------------------
+# validate-json.yml
+# --------------------------------------------------------------------------
+
+validate-json:
+  stage: test
+  needs: []
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH =~ /^(main|develop)$/
+      changes:
+        - "**/*.json"
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME =~ /^(main|develop|(feature|fix|integrate|integration)\/[^\/]+)$/
+      changes:
+        - "**/*.json"
+    - if: $CI_PIPELINE_SOURCE =~ /^(web|api)$/ && $RUN_WORKFLOW == "validate-json"
+  # Each step runs in a subshell: on GitHub they were separate steps, and an
+  # `exit 0` in the first one must not skip the second.
+  script:
+    - |
+      (
+      echo "🔍 Finding JSON files..."
+      json_files=$(find . -name "*.json" -not -path "./node_modules/*" -not -path "./.git/*" -not -path "./dist/*" -not -path "./.astro/*")
+
+      if [ -z "$json_files" ]; then
+        echo "ℹ️ No JSON files found to validate"
+        exit 0
+      fi
+
+      echo "📋 Found JSON files:"
+      echo "$json_files" | sed 's/^/  /'
+      echo
+
+      failed_files=()
+
+      while IFS= read -r file; do
+        echo "🔎 Validating: $file"
+        if node -e "
+          try {
+            const fs = require('fs');
+            const content = fs.readFileSync('$file', 'utf8');
+            JSON.parse(content);
+            console.log('✅ Valid JSON');
+          } catch (error) {
+            console.error('❌ Invalid JSON:', error.message);
+            process.exit(1);
+          }
+        "; then
+          echo "  ✅ $file is valid"
+        else
+          echo "  ❌ $file is invalid"
+          failed_files+=("$file")
+        fi
+      done <<< "$json_files"
+
+      if [ ${#failed_files[@]} -gt 0 ]; then
+        echo
+        echo "💥 Validation failed for the following files:"
+        printf '  %s\n' "${failed_files[@]}"
+        exit 1
+      else
+        echo
+        echo "🎉 All JSON files are valid!"
+      fi
+      )
+    # Validate translation files specifically.
+    - |
+      (
+      echo "🌍 Validating translation files..."
+
+      if [ ! -d "src/content/i18n" ]; then
+        echo "ℹ️ No translation directory found"
+        exit 0
+      fi
+
+      translation_files=$(find src/content/i18n -name "*.json" 2>/dev/null || true)
+
+      if [ -z "$translation_files" ]; then
+        echo "ℹ️ No translation files found"
+        exit 0
+      fi
+
+      echo "📋 Found translation files:"
+      echo "$translation_files" | sed 's/^/  /'
+      echo
+
+      failed_translations=()
+
+      while IFS= read -r file; do
+        echo "🔎 Validating translation: $file"
+        if node -e "
+          try {
+            const fs = require('fs');
+            const content = fs.readFileSync('$file', 'utf8');
+            const parsed = JSON.parse(content);
+
+            // Additional checks for translation files
+            if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+              throw new Error('Translation file must be a JSON object');
+            }
+
+            // Check for empty translations
+            const emptyKeys = Object.entries(parsed)
+              .filter(([key, value]) => typeof value === 'string' && value.trim() === '')
+              .map(([key]) => key);
+
+            if (emptyKeys.length > 0) {
+              console.warn('⚠️ Found empty translations:', emptyKeys.join(', '));
+            }
+
+            console.log('✅ Valid translation file with', Object.keys(parsed).length, 'entries');
+          } catch (error) {
+            console.error('❌ Invalid translation file:', error.message);
+            process.exit(1);
+          }
+        "; then
+          echo "  ✅ $file is valid"
+        else
+          echo "  ❌ $file is invalid"
+          failed_translations+=("$file")
+        fi
+      done <<< "$translation_files"
+
+      if [ ${#failed_translations[@]} -gt 0 ]; then
+        echo
+        echo "💥 Translation validation failed for:"
+        printf '  %s\n' "${failed_translations[@]}"
+        exit 1
+      else
+        echo
+        echo "🎉 All translation files are valid!"
+      fi
+      )
+
+# --------------------------------------------------------------------------
+# reference-freshness.yml (schedule, Run pipeline)
+# --------------------------------------------------------------------------
+
+# Same comparison as the GitHub job, with `gh api` replaced by curl against
+# api.github.com (the upstream application repository is still on GitHub).
+# Unauthenticated calls are enough for a weekly run (about six requests);
+# GITHUB_TOKEN is sent when set.
+reference:freshness:
+  stage: test
+  image: alpine:3.22
+  needs: []
+  timeout: 10m
+  rules:
+    - if: $CI_PIPELINE_SOURCE =~ /^(web|api|schedule)$/ && $RUN_WORKFLOW == "reference-freshness"
+  before_script:
+    - apk add --no-cache bash curl jq > /dev/null
+  script:
+    - |
+      cat > /tmp/reference-freshness.sh <<'SH'
+      set -uo pipefail
+
+      REPO=onetimesecret/onetimesecret
+      API="https://api.github.com/repos/$REPO"
+      AUTH=()
+      if [ -n "${GITHUB_TOKEN:-}" ]; then AUTH=(-H "Authorization: Bearer $GITHUB_TOKEN"); fi
+
+      PINNED_RELEASE=$(jq -r '.upstream.release' src/data/reference/manifest.json)
+      PINNED_COMMIT=$(jq -r '.upstream.commit' src/data/reference/manifest.json)
+
+      echo "Pinned: $PINNED_RELEASE ($PINNED_COMMIT)"
+
+      # A network or API failure is reported as such and exits 0. An
+      # unreachable upstream is not evidence that anything diverged.
+      if ! LATEST=$(curl -fsSL "${AUTH[@]}" -H 'Accept: application/vnd.github+json' "$API/releases/latest" 2>/dev/null | jq -er '.tag_name'); then
+        echo "notice: Upstream release could not be read (network or API failure). No comparison performed."
+        exit 0
+      fi
+
+      echo "Latest upstream release: $LATEST"
+
+      if [ "$LATEST" = "$PINNED_RELEASE" ]; then
+        echo "notice: Snapshot is pinned to the latest upstream release ($LATEST). Nothing to do."
+        exit 0
+      fi
+
+      DIFFERENT=0
+      while read -r path sha256; do
+        if ! curl -fsSL "${AUTH[@]}" -H 'Accept: application/vnd.github.raw' \
+              "$API/contents/$path?ref=$LATEST" -o /tmp/upstream-input 2>/dev/null; then
+          echo "notice: $path could not be read at $LATEST. Skipped."
+          continue
+        fi
+        UPSTREAM=$(sha256sum /tmp/upstream-input | cut -d' ' -f1)
+        if [ "$UPSTREAM" = "$sha256" ]; then
+          echo "unchanged: $path"
+        else
+          echo "warning: changed upstream: $path (pinned $sha256, $LATEST $UPSTREAM)"
+          DIFFERENT=1
+        fi
+      done < <(jq -r '(.environmentSource, .configurationSources[]) | "\(.path) \(.sha256)"' src/data/reference/manifest.json)
+
+      if [ "$DIFFERENT" -eq 1 ]; then
+        echo "error: Reference inputs changed in $LATEST. Refresh the snapshots (docs/reference/README.md) and open a merge request."
+        exit 1
+      fi
+
+      echo "notice: $LATEST is newer than the pinned $PINNED_RELEASE but every pinned input is byte-identical. Bump the manifest release label when convenient."
+      SH
+      bash /tmp/reference-freshness.sh
+
+# --------------------------------------------------------------------------
+# deploy.yml: build and publish to BunnyCDN
+# --------------------------------------------------------------------------
+
+# One job per environment, as on GitHub: install, reference gate, build with
+# the environment's variables, upload dist/ to Bunny Edge Storage, purge the
+# pull zone. Environment-scoped CI/CD variables (staging / production) supply
+# STORAGE_NAME, STORAGE_ENDPOINT, STORAGE_PASSWORD_RW, PULL_ZONE_ID, SITE_URL,
+# SHOW_*; BUNNY_API_KEY is project-wide.
+.deploy:
+  stage: deploy
+  extends: .pnpm
+  needs: []
+  interruptible: false
+  script:
+    # Snapshot gate: the committed reference data must validate against the
+    # pinned upstream revision. Nothing is uploaded from an inconsistent tree.
+    - pnpm run reference:check
+    # SITE_URL, SHOW_STAGING_WARNING, SHOW_STAGING_WATERMARK and
+    # SHOW_TEXTPROV_TOGGLE reach the build from the environment's variables.
+    - pnpm run build
+    # Upload dist/ to Bunny Edge Storage (PUT per file, no deletes). The
+    # subshell keeps set -u and the cd out of the rest of the job. Unlike
+    # deploy.yml, which only warned, a file that still fails after curl's
+    # retries fails the job: xargs finishes the other files, exits 123, and
+    # the purge below never runs on a partial upload.
+    - |
+      (
+      set -euo pipefail
+      STORAGE_ZONE="${STORAGE_NAME:-}"
+      STORAGE_ENDPOINT="${STORAGE_ENDPOINT:-}"
+      STORAGE_PASSWORD="${STORAGE_PASSWORD_RW:-}"
+      if [ -z "${STORAGE_ENDPOINT}" ] || [ -z "${STORAGE_ZONE}" ] || [ -z "${STORAGE_PASSWORD}" ]; then
+        echo "error: STORAGE_NAME, STORAGE_ENDPOINT and STORAGE_PASSWORD_RW must be configured for the ${CI_ENVIRONMENT_NAME} environment."
+        exit 1
+      fi
+      # Accept STORAGE_ENDPOINT with or without scheme / trailing slash,
+      # then build the URL with a single https:// prefix.
+      host="${STORAGE_ENDPOINT#http://}"; host="${host#https://}"; host="${host%/}"
+      base="https://${host}/${STORAGE_ZONE}"
+      echo "Upload base URL: ${base}"
+      cd dist
+      total=$(find . -type f | wc -l)
+      echo "Uploading ${total} files to ${STORAGE_ZONE}..."
+
+      _upload() {
+        local file="$1"
+        local encoded
+        encoded=$(python3 -c "import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1]))" "$file")
+        if ! curl -gfsS --retry 3 -X PUT \
+          -H "AccessKey: ${STORAGE_PASSWORD}" \
+          --data-binary "@${file}" \
+          "${base}/${encoded}" > /dev/null 2>&1; then
+          echo "error: Failed to upload: ${file}"
+          return 1
+        fi
+      }
+      export -f _upload
+      export base STORAGE_PASSWORD
+
+      # -d '\n': file names are taken literally (no quote/backslash parsing).
+      find . -type f -printf '%P\n' | xargs -d '\n' -P 8 -I{} bash -c '_upload "$@"' _ {}
+      echo "Upload complete. ${total} files uploaded."
+      )
+    - echo "Waiting 10 seconds for BunnyCDN storage replication..."
+    - sleep 10
+    # Purge Pull Zone cache.
+    - |
+      (
+      set -euo pipefail
+      PULLZONE_ID="${PULL_ZONE_ID:-}"
+      if [ -z "${PULLZONE_ID}" ] || [ -z "${BUNNY_API_KEY:-}" ]; then
+        echo "warning: PULL_ZONE_ID or BUNNY_API_KEY not set, skipping cache purge."
+        exit 0
+      fi
+      echo "Purging BunnyCDN pull zone cache..."
+      response=$(curl -s -w "\n%{http_code}" --retry 3 -X POST \
+        "https://api.bunny.net/pullzone/${PULLZONE_ID}/purgeCache" \
+        -H "AccessKey: ${BUNNY_API_KEY}" \
+        -H "Content-Type: application/json")
+
+      http_code=$(echo "$response" | tail -n1)
+      body=$(echo "$response" | sed '$d')
+
+      if [[ "$http_code" -ge 200 && "$http_code" -lt 300 ]]; then
+        echo "Cache purge completed successfully (HTTP $http_code)"
+      else
+        echo "Cache purge failed with HTTP $http_code"
+        echo "Response: $body"
+        exit 1
+      fi
+      )
+
+deploy:staging:
+  extends: .deploy
+  environment:
+    name: staging
+    url: https://docs.onetimesecret.dev
+  resource_group: staging
+  rules:
+    - if: $DEPLOY_ENABLED != "true"
+      when: never
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "develop"
+    - if: $CI_PIPELINE_SOURCE =~ /^(web|api)$/ && $RUN_WORKFLOW == "deploy" && $CI_COMMIT_BRANCH == "develop"
+
+deploy:production:
+  extends: .deploy
+  environment:
+    name: production
+    url: https://docs.onetimesecret.com
+  resource_group: production
+  rules:
+    - if: $DEPLOY_ENABLED != "true"
+      when: never
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == "main"
+    - if: $CI_PIPELINE_SOURCE =~ /^(web|api)$/ && $RUN_WORKFLOW == "deploy" && $CI_COMMIT_BRANCH == "main"
