@@ -11,8 +11,7 @@
 //  1. Every expected enrolled page exists in dist/ and has exactly one marker.
 //     Expected pages are each locale's own enrolled files plus, for a locale
 //     missing a translation, Starlight's English fallback of an enrolled EN
-//     page. The site root (src/pages/index.astro) re-renders the EN homepage
-//     and is expected when that page is enrolled.
+//     page. The site root is a redirect and has no editorial content.
 //  2. No page in dist/ has more than one marker.
 //  3. No page with a marker still contains U+E0101. Pages without a marker are
 //     not scanned: the selector is a real Unicode variation selector and may
@@ -93,7 +92,6 @@ for (const [locale, own] of ownPages) {
     if (enrolled) expectedMarkdown.add(slug ? join(locale, `${slug}.md`) : `${locale}.md`);
   }
 }
-if (defaultPages.get("")) expected.add("index.html");
 
 const failures = [];
 let withMarker = 0;
