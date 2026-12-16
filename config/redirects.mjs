@@ -385,9 +385,9 @@ export function createRedirectsConfig() {
     "/artifacts/2026/sso-demos": "https://ssowhat.dev/",
     "/artifacts/2026/sso-demos/oidc-saml-bridge": "https://ssowhat.dev/oidc-saml-bridge/",
 
-    // The site root is not redirected. src/pages/index.astro renders the EN
-    // homepage entry at "/" with a canonical link to /en/, so one source file
-    // serves both URLs and "/" answers 200 instead of a meta-refresh stub.
+    // Bunny serves the public 301 for the docs root and the slashless English
+    // homepage. This redirect also keeps the root out of generated sitemaps.
+    "/": `/${i18nConfig.defaultLocale}/`,
     "/docs": "/en/",
     "/domains": "/en/custom-domains/",
 
