@@ -385,8 +385,8 @@ export function createRedirectsConfig() {
     "/artifacts/2026/sso-demos": "https://ssowhat.dev/",
     "/artifacts/2026/sso-demos/oidc-saml-bridge": "https://ssowhat.dev/oidc-saml-bridge/",
 
-    // Bunny serves the public 301 for the docs root and the slashless English
-    // homepage. This redirect also keeps the root out of generated sitemaps.
+    // Bunny returns the production 301 for / and /en with a fixed destination,
+    // dropping the query string. This static fallback keeps / out of the sitemap.
     "/": `/${i18nConfig.defaultLocale}/`,
     "/docs": "/en/",
     "/domains": "/en/custom-domains/",

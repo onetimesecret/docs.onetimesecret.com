@@ -42,6 +42,16 @@ pnpm build
 
 The built files will be in the `dist` directory.
 
+## Homepage redirects
+
+On `docs.onetimesecret.com`, Bunny returns a `301` from `/` and `/en` to
+`/en/`. The redirect drops the entire query string, including UTM parameters.
+Use the canonical URL directly for tagged links, for example
+`https://docs.onetimesecret.com/en/?utm_source=example`.
+
+The [Astro redirect config](./config/redirects.mjs) provides the static fallback
+for `/`.
+
 ## Project Structure
 
 ```
