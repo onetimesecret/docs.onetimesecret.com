@@ -51,6 +51,7 @@ variables:
       (GitHub workflow_dispatch). deploy: develop -> staging, main -> production.
 
 default:
+  tags: [light-docker]
   image: $NODE_IMAGE
   interruptible: true
 
