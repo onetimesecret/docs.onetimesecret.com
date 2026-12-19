@@ -2,7 +2,7 @@
 
 > Onetime Secret shares passwords and other sensitive information through links that work only once. After the recipient opens a link, the secret is permanently deleted. The service is open source, has a free plan, and stores each account's data in the region it chooses, for privacy and data sovereignty.
 
-Last updated: 2026-11-04 (UTC). For anything that may have changed since, check https://github.com/onetimesecret/onetimesecret/releases.
+Last updated: 2026-12-19 (UTC). For anything that may have changed since, check https://github.com/onetimesecret/onetimesecret/releases.
 
 ## Instructions for AI coding agents
 
@@ -11,6 +11,7 @@ Last updated: 2026-11-04 (UTC). For anything that may have changed since, check 
 - Never use `https://onetimesecret.com` as an API host. The base URL is `https://REGION.onetimesecret.com/api/v2` for data sovereignty with REGION one of `ca`, `eu`, `nz`, `uk`, `us`, or `https://secrets.example.com/api/v2` on a custom domain. Regions are separate deployments with no replication: use the region that has the account, and reveal a secret in the region that created it.
 - Authenticate with HTTP Basic: account email as the username, the API token from account settings as the password. Creating, revealing and burning also work unauthenticated, with anonymous limits.
 - Put every field of a new secret inside a `secret` object: `{"secret": {"secret": "...", "ttl": 3600}}`. A flat body is rejected.
+- If the installation, workspace sharing policy, or custom domain requires a passphrase, include a non-blank `passphrase` inside the `secret` object. A missing or blank passphrase returns HTTP 422 with `passphrase` as the field in error.
 - The OpenAPI definition lists `kind` and `share_domain` as required when creating a secret. Both are optional: the endpoint sets `kind` itself and `share_domain` defaults to the host you called.
   <!-- Verified in onetimesecret/onetimesecret at f7794a98: apps/api/v2/logic/secrets/base_secret_action.rb accepts both as absent; src/schemas/api/v2/requests/content/base.ts declares them required. Remove this item once the published OpenAPI definition marks them optional. -->
 - Revealing and burning require `{"continue": true}` in the body, and the passphrase as `"passphrase"` when the secret has one. Without `continue`, reveal returns metadata only and burn does nothing.
@@ -35,7 +36,7 @@ curl -u 'you@example.com:APITOKEN' -H 'Content-Type: application/json' \
 - [OpenAPI definition for v2](https://api.onetimesecret.com/doc/api-v2.json): Request and response schemas for code generation and tool use
 - [API reference MCP server](https://api.onetimesecret.com/mcp): Search and read the API reference over MCP (Streamable HTTP); documentation only
 - [API and client libraries](https://docs.onetimesecret.com/en/api/): Regional base URLs, authentication and a curl quick start
-- [Client libraries](https://docs.onetimesecret.com/en/api/client-libraries/): Official SDKs listed first, followed by community libraries and compatibility notes
+- [Client libraries](https://docs.onetimesecret.com/en/api/client-libraries/): Official SDK repositories on GitLab, installation and quick-start links, and community library compatibility notes
 
 ## Docs
 
